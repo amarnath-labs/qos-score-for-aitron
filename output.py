@@ -9,8 +9,8 @@ from flatten_data import get_flattened_data
 
 POWER_ON_THRESHOLD = 5
 
-ROLLING_WINDOW = 14
-MIN_HISTORY = 3
+ROLLING_WINDOW = 21
+MIN_HISTORY = 7
 
 # ==========================================
 # LOAD
@@ -278,12 +278,14 @@ slot_df["EnergyQoS"] = (
     + 0.40 * slot_df["EnergyComponent"]
 )
 
-# ==========================================
-# TIMING QoS
-# ==========================================
+
+
+
+
+
 
 # ==========================================
-# ON PROBABILITY
+# TIMING QoS
 # ==========================================
 
 slot_df["on_probability"] = (
@@ -300,6 +302,88 @@ slot_df["on_probability"] = (
          .mean()
     )
 )
+
+# Neutral probability when history is insufficient
+
+slot_df["on_probability"] = (
+    slot_df["on_probability"]
+    .fillna(0.5)
+)
+
+# Expected state
+
+slot_df["expected_on"] = (
+    slot_df["on_probability"] >= 0.6
+).astype(int)
+
+# Match expected vs actual
+
+match_mask = (
+    slot_df["expected_on"]
+    ==
+    slot_df["actual_on"]
+)
+
+# Confidence weighted mismatch penalty
+
+mismatch_score = (
+    100
+    *
+    (
+        1
+        -
+        (
+            np.abs(
+                slot_df["on_probability"]
+                -
+                0.5
+            )
+            * 2
+        )
+    )
+)
+
+slot_df["TimingQoS"] = np.where(
+    match_mask,
+    100,
+    mismatch_score
+)
+
+slot_df["TimingQoS"] = (
+    slot_df["TimingQoS"]
+    .clip(0, 100)
+)
+
+# ==========================================
+# TIMING DIAGNOSTICS
+# ==========================================
+
+print("\nTiming QoS Statistics")
+
+print(
+    slot_df[
+        [
+            "actual_on",
+            "expected_on",
+            "on_probability",
+            "TimingQoS"
+        ]
+    ].describe()
+)
+
+print(
+    "\nExpectation Match Rate (%):",
+    round(
+        (
+            slot_df["actual_on"]
+            ==
+            slot_df["expected_on"]
+        ).mean()
+        * 100,
+        2
+    )
+)
+
 # ==========================================
 # BASELINE COVERAGE
 # ==========================================
@@ -321,50 +405,6 @@ print(
         * 100
     ).round(2)
 )
-
-# ==========================================
-# HANDLE INSUFFICIENT HISTORY
-# ==========================================
-
-# If there is not enough history,
-# assume 50% probability (neutral)
-
-slot_df["on_probability"] = (
-    slot_df["on_probability"]
-    .fillna(0.5)
-)
-
-# ==========================================
-# TIMING QoS
-# ==========================================
-
-slot_df["TimingQoS"] = np.where(
-    slot_df["actual_on"] == 1,
-    slot_df["on_probability"] * 100,
-    (1 - slot_df["on_probability"]) * 100
-)
-
-slot_df["TimingQoS"] = (
-    slot_df["TimingQoS"]
-    .clip(0, 100)
-)
-
-# ==========================================
-# OPTIONAL DEBUG
-# ==========================================
-
-print("\nTiming QoS Statistics")
-
-print(
-    slot_df[
-        [
-            "actual_on",
-            "on_probability",
-            "TimingQoS"
-        ]
-    ].describe()
-)
-
 # ==========================================
 # MERGE DAILY DQ
 # ==========================================
@@ -410,24 +450,7 @@ print(
     .isna()
     .sum()
 )
-slot_df = slot_df.dropna(
-    subset=[
-        "EnergyQoS"
-    ]
-)
-print(
-    "Rows before drop:",
-    len(slot_df)
-)
 
-slot_df = slot_df.dropna(
-    subset=["EnergyQoS"]
-)
-
-print(
-    "Rows after drop:",
-    len(slot_df)
-)
 
 # ==========================================
 # DAILY QoS
